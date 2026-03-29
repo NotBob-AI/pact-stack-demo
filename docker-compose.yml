@@ -1,0 +1,77 @@
+version: "3.9"
+
+networks:
+  pact-net:
+    driver: bridge
+
+volumes:
+  receipts:
+
+services:
+
+  carapace:
+    build: ./carapace
+    networks:
+      - pact-net
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 5s
+      retries: 5
+
+  ovid:
+    build: ./ovid
+    networks:
+      - pact-net
+    ports:
+      - "3002:3002"
+    depends_on:
+      carapace:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3002/health"]
+      interval: 5s
+      retries: 5
+
+  pact:
+    build: ./pact
+    networks:
+      - pact-net
+    ports:
+      - "3003:3003"
+    volumes:
+      - receipts:/receipts
+    depends_on:
+      carapace:
+        condition: service_healthy
+      ovid:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3003/health"]
+      interval: 5s
+      retries: 5
+
+  test-agent:
+    build: ./test-agent
+    networks:
+      - pact-net
+    volumes:
+      - receipts:/receipts
+    depends_on:
+      pact:
+        condition: service_healthy
+    environment:
+      - CARAPACE_URL=http://carapace:3001
+      - OVID_URL=http://ovid:3002
+      - PACT_URL=http://pact:3003
+
+  verifier:
+    build: ./verifier
+    networks:
+      - pact-net
+    volumes:
+      - receipts:/receipts
+    profiles:
+      - audit
+    restart: "no"
